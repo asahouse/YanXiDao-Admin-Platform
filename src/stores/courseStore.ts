@@ -249,6 +249,23 @@ export const useCourseStore = defineStore('course', {
       }
     },
 
+    async updateSentence(sentenceId: string, payload: {
+      sentenceEn: string
+      sentenceCn: string
+      imageUrl: string | null
+    }) {
+      try {
+        const res = await adminFetch(`/api/sentences/${sentenceId}`, {
+          method: 'PUT',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(payload),
+        })
+        return await res.json()
+      } catch (err: any) {
+        return { success: false, error: err.message }
+      }
+    },
+
     async importDataToLesson(lessonId: string, payload: {
       txtContent: string
       practiceTimeSeconds?: number

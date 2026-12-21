@@ -5,7 +5,7 @@ import { importerService, type ParseResult } from '../services/importerService'
 import { ttsService } from '../services/ttsService'
 import { useCourseStore } from '../stores/courseStore'
 import { adminFetch, getAdminInfo, clearAdminSession } from '../utils/adminApi'
-import type { CourseItem, LessonItem, SchoolLevel } from '../types'
+import type { CourseItem, LessonItem, SchoolLevel, SentenceItem } from '../types'
 import {
   UploadCloud,
   CheckCircle2,
@@ -374,6 +374,77 @@ async function handleConfirmImportToLesson(lessonId: string, currentCourseId: st
     alert('导入异常：' + err.message)
   } finally {
     isImportingToSection.value = false
+  }
+}
+
+// ----------------- Sentence Attribute & Illustration Editor -----------------
+const showEditSentenceModal = ref(false)
+const editSentenceLessonId = ref('')
+const editSentenceData = ref({
+  id: '',
+  index: 0,
+  sentenceEn: '',
+  sentenceCn: '',
+  imageUrl: '',
+})
+const isUpdatingSentence = ref(false)
+const sentenceSaveMsg = ref('')
+const sentenceSaveErr = ref('')
+
+function openEditSentenceModal(lessonId: string, s: SentenceItem) {
+  if (!s.id) {
+    alert('当前句子缺少 ID，请刷新数据明细后重试')
+    return
+  }
+  editSentenceLessonId.value = lessonId
+  editSentenceData.value = {
+    id: s.id,
+    index: s.index,
+    sentenceEn: s.sentenceEn || '',
+    sentenceCn: s.sentenceCn || '',
+    imageUrl: s.imageUrl || '',
+  }
+  sentenceSaveMsg.value = ''
+  sentenceSaveErr.value = ''
+  showEditSentenceModal.value = true
+}
+
+async function handleUpdateSentenceSubmit() {
+  const en = editSentenceData.value.sentenceEn.trim()
+  if (!en) {
+    sentenceSaveErr.value = '英文句子内容不能为空'
+    return
+  }
+  try {
+    isUpdatingSentence.value = true
+    sentenceSaveErr.value = ''
+    sentenceSaveMsg.value = ''
+    const res = await courseStore.updateSentence(editSentenceData.value.id, {
+      sentenceEn: en,
+      sentenceCn: editSentenceData.value.sentenceCn.trim(),
+      imageUrl: editSentenceData.value.imageUrl.trim() || null,
+    })
+    if (res.success) {
+      const lessonCache = lessonDetailsCache.value[editSentenceLessonId.value]
+      if (lessonCache && Array.isArray(lessonCache.sentences)) {
+        const target = lessonCache.sentences.find(item => item.id === editSentenceData.value.id)
+        if (target) {
+          target.sentenceEn = res.sentence.sentenceEn
+          target.sentenceCn = res.sentence.sentenceCn
+          target.imageUrl = res.sentence.imageUrl || ''
+        }
+      }
+      sentenceSaveMsg.value = '已保存句子内容与配图'
+      setTimeout(() => {
+        showEditSentenceModal.value = false
+      }, 450)
+    } else {
+      sentenceSaveErr.value = res.error || '保存失败'
+    }
+  } catch (err: any) {
+    sentenceSaveErr.value = err.message || '保存异常'
+  } finally {
+    isUpdatingSentence.value = false
   }
 }
 
@@ -1093,33 +1164,57 @@ const activeTeaching = computed(() => courseStore.teachingMaterials.find(t => t.
                 <div v-else class="space-y-2.5 max-h-72 overflow-y-auto pr-1">
                   <div
                     v-for="s in lessonDetailsCache[l.id].sentences"
-                    :key="s.index"
-                    class="p-3 rounded-xl bg-[#0e121f] border border-[#20263b] text-xs flex flex-col md:flex-row md:items-center justify-between gap-2"
+                    :key="s.id || s.index"
+                    class="p-3 rounded-xl bg-[#0e121f] border border-[#20263b] text-xs flex flex-col md:flex-row md:items-center justify-between gap-3"
                   >
-                    <div class="space-y-1">
-                      <div class="text-white font-medium flex items-center gap-2">
-                        <span class="text-indigo-400 font-mono font-bold">#{{ s.index }}</span>
-                        <span>{{ s.sentenceEn }}</span>
-                        <button
-                          @click="ttsService.speak({ text: s.sentenceEn })"
-                          class="text-indigo-400 hover:text-indigo-300 p-0.5 cursor-pointer"
-                          title="试听发音"
-                        >
-                          <Volume2 class="w-3.5 h-3.5" />
-                        </button>
+                    <div class="flex items-start gap-3 min-w-0 flex-1">
+                      <img
+                        v-if="s.imageUrl"
+                        :src="s.imageUrl"
+                        alt="配图"
+                        class="w-16 h-11 rounded-lg object-cover shrink-0 border border-[#2b3450] bg-slate-800"
+                      />
+                      <div
+                        v-else
+                        class="w-16 h-11 rounded-lg shrink-0 border border-dashed border-[#2f3956] bg-slate-900/60 flex items-center justify-center text-[10px] text-slate-500"
+                      >
+                        无图
                       </div>
-                      <div class="text-[11px] text-slate-400 pl-6">{{ s.sentenceCn }}</div>
+                      <div class="space-y-1 min-w-0 flex-1">
+                        <div class="text-white font-medium flex items-center gap-2 flex-wrap">
+                          <span class="text-indigo-400 font-mono font-bold">#{{ s.index }}</span>
+                          <span class="break-words">{{ s.sentenceEn }}</span>
+                          <button
+                            @click="ttsService.speak({ text: s.sentenceEn })"
+                            class="text-indigo-400 hover:text-indigo-300 p-0.5 cursor-pointer"
+                            title="试听发音"
+                          >
+                            <Volume2 class="w-3.5 h-3.5" />
+                          </button>
+                        </div>
+                        <div class="text-[11px] text-slate-400">{{ s.sentenceCn }}</div>
+                      </div>
                     </div>
 
-                    <!-- Words & IPA chips -->
-                    <div class="flex flex-wrap items-center gap-1.5 text-[10px] pl-6 md:pl-0">
-                      <span
-                        v-for="w in s.words"
-                        :key="w.index"
-                        class="px-2 py-0.5 rounded-md bg-indigo-500/10 text-indigo-300 border border-indigo-500/20 font-mono"
+                    <!-- Words & IPA chips + Edit button -->
+                    <div class="flex items-center gap-2 shrink-0 justify-end">
+                      <div class="hidden xl:flex flex-wrap items-center gap-1 text-[10px] max-w-xs justify-end">
+                        <span
+                          v-for="w in s.words.slice(0, 4)"
+                          :key="w.index"
+                          class="px-2 py-0.5 rounded-md bg-indigo-500/10 text-indigo-300 border border-indigo-500/20 font-mono"
+                        >
+                          {{ w.word }}
+                        </span>
+                      </div>
+                      <button
+                        @click="openEditSentenceModal(l.id, s)"
+                        class="px-2.5 py-1.5 rounded-lg bg-indigo-600/20 hover:bg-indigo-600/35 text-indigo-300 border border-indigo-500/30 text-[11px] font-semibold flex items-center gap-1 cursor-pointer transition-colors"
+                        title="修改英文句子、中文翻译和配图 URL"
                       >
-                        {{ w.word }} <span class="text-slate-400">[{{ w.phonetic }}]</span>: {{ w.meaning }}
-                      </span>
+                        <Edit3 class="w-3 h-3" />
+                        <span>编辑</span>
+                      </button>
                     </div>
                   </div>
                 </div>
@@ -1505,32 +1600,56 @@ const activeTeaching = computed(() => courseStore.teachingMaterials.find(t => t.
                 <div v-else class="space-y-2.5 max-h-72 overflow-y-auto pr-1">
                   <div
                     v-for="s in lessonDetailsCache[l.id].sentences"
-                    :key="s.index"
-                    class="p-3 rounded-xl bg-[#0e121f] border border-[#20263b] text-xs flex flex-col md:flex-row md:items-center justify-between gap-2"
+                    :key="s.id || s.index"
+                    class="p-3 rounded-xl bg-[#0e121f] border border-[#20263b] text-xs flex flex-col md:flex-row md:items-center justify-between gap-3"
                   >
-                    <div class="space-y-1">
-                      <div class="text-white font-medium flex items-center gap-2">
-                        <span class="text-indigo-400 font-mono font-bold">#{{ s.index }}</span>
-                        <span>{{ s.sentenceEn }}</span>
-                        <button
-                          @click="ttsService.speak({ text: s.sentenceEn })"
-                          class="text-indigo-400 hover:text-indigo-300 p-0.5 cursor-pointer"
-                          title="试听发音"
-                        >
-                          <Volume2 class="w-3.5 h-3.5" />
-                        </button>
+                    <div class="flex items-start gap-3 min-w-0 flex-1">
+                      <img
+                        v-if="s.imageUrl"
+                        :src="s.imageUrl"
+                        alt="配图"
+                        class="w-16 h-11 rounded-lg object-cover shrink-0 border border-[#2b3450] bg-slate-800"
+                      />
+                      <div
+                        v-else
+                        class="w-16 h-11 rounded-lg shrink-0 border border-dashed border-[#2f3956] bg-slate-900/60 flex items-center justify-center text-[10px] text-slate-500"
+                      >
+                        无图
                       </div>
-                      <div class="text-[11px] text-slate-400 pl-6">{{ s.sentenceCn }}</div>
+                      <div class="space-y-1 min-w-0 flex-1">
+                        <div class="text-white font-medium flex items-center gap-2 flex-wrap">
+                          <span class="text-indigo-400 font-mono font-bold">#{{ s.index }}</span>
+                          <span class="break-words">{{ s.sentenceEn }}</span>
+                          <button
+                            @click="ttsService.speak({ text: s.sentenceEn })"
+                            class="text-indigo-400 hover:text-indigo-300 p-0.5 cursor-pointer"
+                            title="试听发音"
+                          >
+                            <Volume2 class="w-3.5 h-3.5" />
+                          </button>
+                        </div>
+                        <div class="text-[11px] text-slate-400">{{ s.sentenceCn }}</div>
+                      </div>
                     </div>
 
-                    <div class="flex flex-wrap items-center gap-1.5 text-[10px] pl-6 md:pl-0">
-                      <span
-                        v-for="w in s.words"
-                        :key="w.index"
-                        class="px-2 py-0.5 rounded-md bg-indigo-500/10 text-indigo-300 border border-indigo-500/20 font-mono"
+                    <div class="flex items-center gap-2 shrink-0 justify-end">
+                      <div class="hidden xl:flex flex-wrap items-center gap-1 text-[10px] max-w-xs justify-end">
+                        <span
+                          v-for="w in s.words.slice(0, 4)"
+                          :key="w.index"
+                          class="px-2 py-0.5 rounded-md bg-indigo-500/10 text-indigo-300 border border-indigo-500/20 font-mono"
+                        >
+                          {{ w.word }}
+                        </span>
+                      </div>
+                      <button
+                        @click="openEditSentenceModal(l.id, s)"
+                        class="px-2.5 py-1.5 rounded-lg bg-indigo-600/20 hover:bg-indigo-600/35 text-indigo-300 border border-indigo-500/30 text-[11px] font-semibold flex items-center gap-1 cursor-pointer transition-colors"
+                        title="修改英文句子、中文翻译和配图 URL"
                       >
-                        {{ w.word }} <span class="text-slate-400">[{{ w.phonetic }}]</span>: {{ w.meaning }}
-                      </span>
+                        <Edit3 class="w-3 h-3" />
+                        <span>编辑</span>
+                      </button>
                     </div>
                   </div>
                 </div>
@@ -2293,6 +2412,103 @@ const activeTeaching = computed(() => courseStore.teachingMaterials.find(t => t.
             class="px-5 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-500 disabled:opacity-50 text-white text-xs font-semibold cursor-pointer"
           >
             {{ isUpdatingLesson ? '正在保存...' : '保存更改' }}
+          </button>
+        </div>
+      </div>
+    </div>
+
+    <!-- Sentence Attribute & Illustration Edit Modal -->
+    <div
+      v-if="showEditSentenceModal"
+      class="fixed inset-0 z-50 flex items-center justify-center bg-black/75 backdrop-blur-sm p-4"
+      @click.self="showEditSentenceModal = false"
+    >
+      <div class="w-full max-w-lg bg-[#161a29] border border-[#2a314b] rounded-2xl p-6 shadow-2xl space-y-4">
+        <div class="flex items-center justify-between">
+          <h3 class="text-sm font-bold text-white flex items-center gap-2">
+            <Edit3 class="w-4 h-4 text-indigo-400" />
+            <span>编辑句子内容与配图 (#{{ editSentenceData.index }})</span>
+          </h3>
+          <button
+            @click="showEditSentenceModal = false"
+            class="text-slate-400 hover:text-white text-xs cursor-pointer"
+          >
+            关闭
+          </button>
+        </div>
+
+        <div class="space-y-3 text-xs">
+          <div>
+            <label class="block text-[11px] text-slate-400 mb-1">英文句子内容</label>
+            <textarea
+              v-model="editSentenceData.sentenceEn"
+              rows="2"
+              placeholder="请输入英文句子..."
+              class="w-full px-3 py-2 rounded-xl bg-[#0e111b] border border-[#252c44] text-xs text-white outline-none focus:border-indigo-500 resize-y"
+            ></textarea>
+          </div>
+
+          <div>
+            <label class="block text-[11px] text-slate-400 mb-1">中文翻译</label>
+            <textarea
+              v-model="editSentenceData.sentenceCn"
+              rows="2"
+              placeholder="请输入中文翻译..."
+              class="w-full px-3 py-2 rounded-xl bg-[#0e111b] border border-[#252c44] text-xs text-white outline-none focus:border-indigo-500 resize-y"
+            ></textarea>
+          </div>
+
+          <div>
+            <div class="flex items-center justify-between mb-1">
+              <label class="text-[11px] text-slate-400">配图 URL</label>
+              <button
+                v-if="editSentenceData.imageUrl"
+                @click="editSentenceData.imageUrl = ''"
+                class="text-[11px] text-rose-400 hover:text-rose-300 cursor-pointer"
+              >
+                清空配图
+              </button>
+            </div>
+            <input
+              v-model="editSentenceData.imageUrl"
+              type="text"
+              placeholder="https://images.unsplash.com/..."
+              class="w-full px-3 py-2 rounded-xl bg-[#0e111b] border border-[#252c44] text-xs text-white font-mono outline-none focus:border-indigo-500"
+            />
+          </div>
+
+          <!-- Live Illustration Preview -->
+          <div class="rounded-xl border border-[#252c44] bg-[#0e111b] p-3">
+            <div class="text-[11px] text-slate-400 mb-2">配图实时预览</div>
+            <div v-if="editSentenceData.imageUrl.trim()" class="w-full h-40 rounded-lg overflow-hidden bg-slate-900">
+              <img
+                :src="editSentenceData.imageUrl.trim()"
+                alt="配图预览"
+                class="w-full h-full object-cover"
+              />
+            </div>
+            <div v-else class="w-full h-24 rounded-lg border border-dashed border-[#2c3554] flex items-center justify-center text-[11px] text-slate-500">
+              留空时前台将自动展示场景主题卡片
+            </div>
+          </div>
+        </div>
+
+        <p v-if="sentenceSaveErr" class="text-xs text-rose-400">{{ sentenceSaveErr }}</p>
+        <p v-if="sentenceSaveMsg" class="text-xs text-emerald-400">{{ sentenceSaveMsg }}</p>
+
+        <div class="flex items-center justify-end gap-2 pt-1">
+          <button
+            @click="showEditSentenceModal = false"
+            class="px-4 py-2 rounded-xl bg-[#20273f] text-xs font-semibold text-slate-300 cursor-pointer"
+          >
+            取消
+          </button>
+          <button
+            @click="handleUpdateSentenceSubmit"
+            :disabled="isUpdatingSentence"
+            class="px-5 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-500 disabled:opacity-50 text-xs font-bold text-white cursor-pointer"
+          >
+            {{ isUpdatingSentence ? '正在保存...' : '保存修改' }}
           </button>
         </div>
       </div>
